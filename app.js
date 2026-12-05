@@ -18,10 +18,6 @@ inventory.equipment=normalized;
 let page=0, filtered=[],worker;
 const workerURL=URL.createObjectURL(new Blob([matches.toString(),optimize.toString(),recommendSupport.toString(),'onmessage=e=>postMessage(recommendSupport(e.data))'],{type:'text/javascript'}));
 function inputTeam(){
-  if($('source').value==='sample')return {...example,cards:example.cards.map((c,i)=>{
-    const entry=catalog.equipment.find(e=>e.name===sampleNames[i]);
-    return {...c,id:entry.id,key:entry.id+'-1',name:entry.name+' · 满破'};
-  })};
   const servants=catalog.servants.filter(s=>['use','must'].includes(inventory.servants[s.id])).map(s=>({...s,required:inventory.servants[s.id]==='must'}));
   const cards=borrowable.flatMap(c=>{
     const item=inventory.equipment[c.id];
@@ -83,7 +79,7 @@ $('batch').onclick=()=>{
 };
 $('previous').onclick=()=>{page--;renderList()};$('next').onclick=()=>{page++;renderList()};
 $('stock').onclick=()=>view(true);$('home').onclick=()=>view(false);
-$('use').onclick=()=>{if(usesSample()){const id=Object.keys(library.teams).find(id=>id!=='sample')||'mine';library.teams[id]||={name:'队伍 1'};selectTeam(id)}view(false)};
+$('use').onclick=()=>view(false);
 $('kind').onchange=modes;
 for(const id of ['query','rarity','cls','show'])$(id).oninput=()=>{page=0;renderList()};
 for(const cls of new Set(catalog.servants.map(s=>s.cls)))$('cls').add(new Option(labels[cls]||cls,cls));

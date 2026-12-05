@@ -1,4 +1,3 @@
-const sampleNames=['迦勒底之人','至诚的一针','献给幸福的新娘','异星之神','检查报告','迦勒底午茶时光','迦勒底晚餐时光'];
 const representativeByFamily=new Map();
 const equipmentAliases=new Map();
 const permanentEquipment=catalog.equipment.filter(card=>{
@@ -27,7 +26,10 @@ function allowedClass(group,cls){return !group || grandGroup(cls)===group}
 const teamKey='fgo-bond.teams.v1';
 let library;
 try{library=JSON.parse(localStorage.getItem(teamKey))}catch{}
-library ||= {active:'sample',teams:{sample:{name:'题目示例'},mine:{name:'队伍 1'}}};
+library ||= {active:'mine',teams:{}};
+delete library.teams.sample;
+if(!Object.keys(library.teams).length)library.teams.mine={name:'队伍 1'};
+if(!Object.hasOwn(library.teams,library.active))library.active=Object.keys(library.teams)[0];
 const boards={};
 for(const [id,t] of Object.entries(library.teams))if(t.board)boards[id]=t.board;
 function profile(){return library.teams[$('source').value]}
@@ -51,36 +53,14 @@ function cancelFill(){
 }
 function setupBoard(){
   const source=$('source').value;
-  if(usesSample())for(const id of (profile().board||[]).map(slot=>slot.id)){
-    const s=catalog.servants.find(s=>String(s.id)===id);
-    if(s && !example.servants.some(x=>x.id===s.id)){
-      const traits=sampleNames.slice(0,5).flatMap((name,i)=>permanentEquipment.find(c=>c.name===name).versions[1].some(r=>matches(r,s))?[i+1]:[]);
-      example.servants.push({...s,traits});
-    }
-  }
   available=inputTeam();
   const config=profile(), banned=exclusionSet();
 
   available={...available,servants:available.servants.filter(s=>!banned.has(String(s.id)) && allowedClass(config.cls,s.cls))};
 
   items=new Map(available.cards.map(c=>[c.key,c]));
-  borrowCards=new Map();
-  for(const c of borrowable){
-    let card=c;
-    if(source==='sample'){
-      const group=sampleNames.indexOf(equipmentIndex.get(c.id).name);
-      if(group<0 && c.rules.some(r=>r.groups.length))continue;
-      if(group>=0 && group<5)card={...c,rules:c.rules.map(r=>({...r,groups:[[group+1]]}))};
-    }
-    borrowCards.set(c.key,card);
-  }
-  if(!boards[source]){
-    boards[source]=Array.from({length:6},emptySlot);
-    if(source==='sample'){
-      const keys=available.cards.map(c=>c.key);
-      ['q','s','u','n','v'].forEach((id,i)=>Object.assign(boards.sample[i],{id,normal:[keys[2],keys[4],keys[5],keys[6],null][i]}));
-    }
-  }
+  borrowCards=new Map(borrowable.map(card=>[card.key,card]));
+  boards[source] ||= Array.from({length:6},emptySlot);
   board=boards[source];
   // Reconcile assignments after changes in the inventory.
   const remaining=new Map(available.cards.map(c=>[c.key,c.count]));
@@ -145,7 +125,7 @@ function renderChoices(){
   if(editing.field==='required'){renderBanChoices();return}
   const {index,field}=editing,person=field==='id',support=index===5;
   const excluded=exclusionSet();
-  const manual=person?[...available.servants,...(usesSample()?example.servants:catalog.servants).filter(s=>excluded.has(String(s.id)) && allowedClass(profile().cls,s.cls))]:[];
+  const manual=person?[...available.servants,...catalog.servants.filter(s=>excluded.has(String(s.id)) && allowedClass(profile().cls,s.cls))]:[];
   const candidates=person?(support?catalog.servants:manual):[...(support?borrowCards:items).values()];
   const q=$('findItem').value.trim().toLowerCase(),cls=$('pickClass').value,stars=$('pickStars').value;
   const used=new Map();
@@ -210,7 +190,6 @@ function recommend(){
 }
 function exclusionSet(){
   const ids=new Set(Object.keys(inventory.servants).filter(id=>inventory.servants[id]==='skip'));
-  if(usesSample())for(const id of profile().banned||[])ids.add(id);
   return ids;
 }
 function saveExclusions(ids){
@@ -232,9 +211,8 @@ function saveExclusions(ids){
   save();
 }
 let pendingBans;
-function usesSample(){return $('source').value==='sample'}
 function renderBanChoices(){
-  const servants=usesSample()?[...example.servants.filter(s=>typeof s.id==='string'),...catalog.servants]:catalog.servants;
+  const servants=catalog.servants;
   const query=$('findItem').value.trim().toLowerCase();
   const results=servants.filter(s=>allowedClass(profile().cls,s.cls) && (!query||s.name.toLowerCase().includes(query)||String(s.no)===query)
     && (!$('pickClass').value||s.cls===$('pickClass').value)
@@ -242,12 +220,12 @@ function renderBanChoices(){
   $('pickCount').textContent='已选 '+pendingBans.size+' · 筛选结果 '+results.length;
   $('choices').innerHTML=results.slice(0,limit).map(s=>{
     const checked=pendingBans.has(String(s.id));
-    return '<button class="choice" aria-pressed="'+checked+'" data-key="'+esc(s.id)+'"><img loading="lazy" alt="" src="'+esc(s.face)+'"><span>'+ (checked?'☑ ':'☐ ')+esc(s.name)+'<small>'+esc(labels[s.cls]||s.cls||'题目示例')+'</small></span></button>';
+    return '<button class="choice" aria-pressed="'+checked+'" data-key="'+esc(s.id)+'"><img loading="lazy" alt="" src="'+esc(s.face)+'"><span>'+ (checked?'☑ ':'☐ ')+esc(s.name)+'<small>'+esc(labels[s.cls]||s.cls||'')+'</small></span></button>';
   }).join('')||'没有匹配的从者';
   $('more').hidden=results.length<=limit;
 }
 function renderBanned(){
-  const names=new Map([...catalog.servants,...example.servants].map(s=>[String(s.id),s.name]));
+  const names=new Map(catalog.servants.map(s=>[String(s.id),s.name]));
   $('banned').textContent=[...exclusionSet()].map(id=>names.get(id)).join('、')||'暂无';
 }
 function enableFormationDrag(){
@@ -402,9 +380,9 @@ function initializeEditor(){
       const excluded=exclusionSet();
       if(excluded.delete(b.dataset.key)){
         saveExclusions(excluded);
-        if(!usesSample() && !inventory.servants[b.dataset.key]){inventory.servants[b.dataset.key]='use';save()}
+        if(!inventory.servants[b.dataset.key]){inventory.servants[b.dataset.key]='use';save()}
       }
-      board[index].id=(usesSample()?example.servants:catalog.servants).find(s=>String(s.id)===b.dataset.key).id;
+      board[index].id=catalog.servants.find(s=>String(s.id)===b.dataset.key).id;
 
     }else board[index][field]=b.dataset.key;
     $('picker').close();renderBoard();
