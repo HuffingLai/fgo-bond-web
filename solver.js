@@ -1,0 +1,218 @@
+// A group is a conjunction. Alternative groups form a disjunction.
+function matches(rule, servant) {
+  return !rule.groups.length || rule.groups.some(g => g.every(t => servant.traits.includes(t)));
+}
+function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],grandSlot=-1,grandSlots=grandSlot<0?[]:[grandSlot]}) {
+  const fixed=[];
+  for(const c of support?.cards || []) fixed.push({...c,borrowed:true});
+  const crowns=grandSlots.length;
+  const capacity=5+crowns;
+  const lockedIds=new Set(locks.filter(id=>id!=null));
+  if(lockedIds.size)servants=servants.map(s=>({...s,required:s.required||lockedIds.has(s.id)}));
+  const required = servants.filter(s=>s.required).length;
+  if(required>5) return {error:'必带从者超过五名'};
+  if(servants.length<5) return {error:'还需要 '+(5-servants.length)+' 名可用从者'};
+  if(full && cards.reduce((n,c)=>n+c.count,0)<capacity) return {error:'带满模式需要 '+capacity+' 张队伍礼装'};
+  const pinned=new Set(cardLocks.flat().filter(Boolean));
+  const mandatory=cards.filter(c=>c.required || pinned.has(c.key));
+  function fits(group,pos){
+    const [normal,extra]=cardLocks[pos]||[];
+    const keys=(group?.pair||(group?[group]:[])).map(c=>c.key);
+    return (!group?.pair || grandSlots.includes(pos)) && (!normal || keys.includes(normal)) && (!extra || keys.includes(extra));
+  }
+  if(mandatory.length>capacity)return {error:'必带礼装超过当前可用礼装位'};
+  // Pool equivalent copies while retaining their inventory identity for reconstruction.
+  const pools = new Map();
+  for(const card of cards) {
+    const key=JSON.stringify([card.cost,card.rules.map(r=>[r.groups,r.personal||false,r.rate,r.points])]);
+    if(!pools.has(key)) pools.set(key,[]);
+    const pool=pools.get(key);
+    for(let i=0;i<card.count-(mandatory.includes(card)?1:0) && pool.length<capacity;i++) pool.push(card);
+  }
+  const options=[...pools.values()], frontier=new Map();
+  function evaluate(loadout,assignment=null,layout=null) {
+    if(!assignment && !layout && (pinned.size || lockedIds.size && loadout.some(c=>c.rules.some(r=>r.personal)))){
+      const independent=!loadout.some(c=>c.rules.some(r=>r.personal));
+      let found=false;
+      function place(slots,used){
+        if(independent && found)return;
+        if(slots.length===5){
+          if(used.size===loadout.length){found=true;evaluate(loadout,independent?null:slots,slots)}
+          return;
+        }
+        if(fits(null,slots.length) && 5-slots.length>loadout.length-used.size)place([...slots,-1],used);
+        loadout.forEach((c,i)=>{if(!used.has(i) && fits(c,slots.length))place([...slots,i],new Set([...used,i]))});
+      }
+      place([],new Set());return;
+    }
+    const baseCost=loadout.reduce((n,c)=>n+c.cost,0);
+    const dp=Array.from({length:6},()=>new Map());
+    dp[0].set(0,{score:0,team:[],mask:0,cost:0});
+    for(const s of servants) {
+      const personal=[], contributions=loadout.map((c,index)=>{
+        const common={name:c.name,rate:0,points:0},self={name:c.name,rate:0,points:0};
+        for(const r of c.rules) if(matches(r,s)) {
+          const target=r.personal?self:common;
+          target.rate+=r.rate; target.points+=r.points;
+        }
+        if(self.rate || self.points) personal.push({index,...self});
+        return common;
+      });
+      for(const c of fixed) {
+        const contribution={name:c.name+(c.borrowed?'（助战）':'（冠位）'),rate:0,points:0};
+        for(const r of c.rules) if(matches(r,s) && !r.personal) {
+          contribution.rate+=c.borrowed?(r.supportRate??r.rate):r.rate;
+          contribution.points+=r.points;
+        }
+        contributions.push(contribution);
+      }
+      const commonScore=contributions.reduce((n,r)=>n+r.rate,0);
+      for(let n=5;n>=0;n--) {
+        const states=dp[n];
+        if(n<5) for(const prev of states.values()) {
+          for(const extra of (assignment?assignment.map((index,pos)=>({index,pos,rate:personal.find(p=>p.index===index)?.rate||0})).filter(p=>locks[p.pos]==null?!lockedIds.has(s.id):locks[p.pos]===s.id):[null,...personal])) {
+            if(assignment && prev.mask & (1<<extra.pos))continue;
+            const bit=assignment?1<<extra.pos:extra?1<<extra.index:0;
+            if(bit & prev.mask) continue;
+            const mask=prev.mask|bit,cost=prev.cost+s.cost,key=cost*32+mask;
+            const score=prev.score+commonScore+(extra?.rate||0);
+            const old=dp[n+1].get(key);
+            if(old && old.score>=score) continue;
+            dp[n+1].set(key,{score,cost,mask,team:[...prev.team,{s,extra,contributions}]});
+          }
+        }
+        if(s.required) states.clear();
+      }
+    }
+    for(const entry of dp[5].values()) {
+      const cost=baseCost+entry.cost;
+      if(!frontier.has(cost)||frontier.get(cost).score<entry.score)
+        frontier.set(cost,{...entry,cost,loadout,assignment,layout});
+    }
+  }
+  function visit(start,chosen) {
+    if(!full || chosen.length===capacity){
+      const sorted=[...chosen].sort((a,b)=>b.cost-a.cost);
+      const personal=sorted.some(c=>c.rules.some(r=>r.personal));
+      const evaluated=new Set();
+      function pack(remaining,pairs,groups){
+        if(!pairs){
+          const loadout=[...groups,...remaining];
+          const cost=loadout.reduce((n,c)=>n+c.cost,0);
+          if(pinned.size || personal || !evaluated.has(cost))evaluate(loadout);
+          evaluated.add(cost);
+          return;
+        }
+        const [first,...rest]=remaining;
+        if(rest.length>=2*pairs)pack(rest,pairs,[...groups,first]);
+        const costs=new Set();
+        for(let i=0;i<rest.length;i++){
+          const second=rest[i];
+          if(!pinned.size && !personal && costs.has(second.cost))continue;
+          costs.add(second.cost);
+          const pair=[first,second];
+          pack(rest.filter((_,j)=>i!==j),pairs-1,[...groups,{
+            pair,cost:first.cost,rules:pair.flatMap(c=>c.rules)
+          }]);
+        }
+      }
+      for(let pairs=Math.max(0,sorted.length-5);pairs<=Math.min(crowns,Math.floor(sorted.length/2));pairs++)
+        pack(sorted,pairs,[]);
+
+    }
+    if(chosen.length===capacity)return;
+    for(let i=start;i<options.length;i++) {
+      for(let n=1;n<=options[i].length && chosen.length+n<=capacity;n++)
+        visit(i+1,[...chosen,...options[i].slice(0,n)]);
+    }
+  }
+  visit(0,mandatory);
+  const tiers=[];
+  let best;
+  for(const cost of [...frontier.keys()].sort((a,b)=>a-b)) {
+    const item=frontier.get(cost);
+    if(cost<=budget && (!best || item.score>=best.score))best=item;
+    if(tiers.length && tiers.at(-1).score>=item.score) continue;
+    tiers.push({cost,score:item.score});
+
+  }
+  if(!tiers.length)return {error:'礼装锁定条件无法同时满足'};
+  if(!best) return {error:'当前配置最低需要 '+tiers[0].cost+' COST',tiers};
+  const free=best.loadout.map((_,i)=>i).filter(i=>!(best.mask & (1<<i)));
+  const team=best.team.map(({s,extra,contributions})=>{
+    const index=extra?.index??free.shift();
+    const parts=contributions.map((r,i)=>{
+      const value={...r};
+      if(i===index) for(const rule of best.loadout[i].rules)
+        if(rule.personal && matches(rule,s)){value.rate+=rule.rate;value.points+=rule.points;}
+      return value;
+    }).filter(r=>r.rate||r.points);
+    const card=best.loadout[index];
+    return {s,cards:card?.pair||(card?[card]:[]),grand:!!card?.pair,parts,rate:parts.reduce((n,r)=>n+r.rate,0)};
+  });
+  if(best.assignment){
+    const positioned=[];
+    best.team.forEach(({extra},i)=>{positioned[extra.pos]=team[i]});
+    team.splice(0,5,...positioned);
+    team.forEach((r,i)=>r.grand=grandSlots.includes(i));
+  }else{
+  const ordered=[];
+  for(const pos of grandSlots){
+    const paired=team.findIndex(row=>row.grand);
+    ordered[pos]=team.splice(paired>=0?paired:0,1)[0];
+    ordered[pos].grand=true;
+  }
+  for(let i=0;i<5;i++)if(!ordered[i])ordered[i]=team.shift();
+  team.push(...ordered);
+  // For party-wide effects, moving servants between equipped slots preserves their scores.
+  for(const [pos,id] of locks.entries()){
+    if(id==null)continue;
+    const other=team.findIndex(row=>row.s.id===id);
+    for(const key of ['s','parts','rate'])[team[pos][key],team[other][key]]=[team[other][key],team[pos][key]];
+  }
+  }
+  if(best.layout)best.layout.forEach((idx,pos)=>{
+    const group=best.loadout[idx];
+    const equipped=[...(group?.pair||(group?[group]:[]))];
+    const [normal,extra]=cardLocks[pos]||[];
+    if((normal && equipped[0]?.key!==normal)||(extra && equipped[0]?.key===extra))equipped.reverse();
+    if(extra && equipped.length===1)equipped.unshift(null);
+    team[pos].cards=equipped;
+    team[pos].grand=grandSlots.includes(pos);
+  });
+  if(support) team.push({s:support.s,cards:support.cards,support:true,grand:support.grand,parts:[],rate:0});
+  return {score:best.score,cost:best.cost,team,tiers};
+}
+function recommendSupport(input){
+  const {candidates,grand}=input.support;
+  const scored=candidates.map(card=>({card,rates:input.servants.map(s=>card.rules.reduce((sum,r)=>
+    sum+(!r.personal && matches(r,s)?r.supportRate??r.rate:0),0))}));
+  const choices=[];
+  for(let i=0;i<scored.length;i++){
+    const first=scored[i];
+    if(grand && scored.length>1){
+      for(const second of scored.slice(i+1))choices.push({
+        cards:[first.card,second.card],rates:first.rates.map((rate,j)=>rate+second.rates[j])});
+    }else choices.push({cards:[first.card],rates:first.rates});
+  }
+  if(!choices.length)choices.push({cards:[],rates:[]});
+  // A combination dominated for every eligible servant cannot improve the result.
+  const frontier=[];
+  const dominates=(a,b)=>a.rates.every((v,i)=>v>=b.rates[i]);
+  for(const choice of choices){
+    const locks=input.support.locks||[];
+    if(locks.some(key=>key && !choice.cards.some(c=>c.key===key)))continue;
+    if((locks[0] && choice.cards[0]?.key!==locks[0])||(locks[1] && choice.cards[0]?.key===locks[1]))choice.cards.reverse();
+    if(frontier.some(existing=>dominates(existing,choice)))continue;
+    for(let i=frontier.length-1;i>=0;i--)if(dominates(choice,frontier[i]))frontier.splice(i,1);
+    frontier.push(choice);
+  }
+  let best;
+  for(const choice of frontier){
+    const result=optimize({...input,support:{s:{},cards:choice.cards,grand}});
+    if(result.error)return result;
+    if(!best || result.score>best.score || (result.score===best.score && result.cost>best.cost))best=result;
+  }
+  return best||{error:'助战锁定礼装无法同时装备'};
+}
+if(typeof module!=='undefined') module.exports={optimize};
