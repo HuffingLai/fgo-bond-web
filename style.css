@@ -6,3 +6,26 @@
 .team [data-field]{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}.team [data-field] img{pointer-events:none}.team .drag-source{opacity:.55;cursor:grabbing}.team .drop-target{outline:3px solid #347659;background:#e8f4e8}
 .slot-lock{float:right;color:#214a3e;font-weight:600}.member .portrait:disabled{opacity:1;cursor:default}
 .member-heading,.equip-row{display:flex;align-items:center;justify-content:space-between;gap:8px}.equip-row .cardlink{flex:1;min-width:0;width:auto}.equip-row label{font-size:13px;white-space:nowrap}.slot-actions [data-ban]{margin-left:auto}.slot-lock{float:none}@media(max-width:520px){.team{grid-template-columns:1fr}}
+
+.team-toolbar {
+  display: grid;
+  grid-template-columns: minmax(84px,1fr) minmax(100px,1.2fr) auto auto minmax(96px,1fr) 88px minmax(126px,1.1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.team-toolbar label { min-width: 0; }
+.team-toolbar :is(select,input,button) {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  height: 40px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+.team-toolbar button { white-space: nowrap; }
+@media (max-width: 1000px) {
+  .team-toolbar { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media (max-width: 600px) {
+  .team-toolbar { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
