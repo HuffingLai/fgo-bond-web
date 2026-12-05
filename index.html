@@ -5,7 +5,7 @@
 <label>队伍名称<input id="teamName" aria-label="队伍名称" placeholder="队伍名称" maxlength="40"></label>
 <button id="newTeam">新建队伍</button><button id="deleteTeam">删除队伍</button><label>冠位战职阶<select id="teamClass"><option value="">不限职阶</option></select></label><label>COST 上限<input id="budget" type="number" min="0" step="1" value="116"></label>
 <label>推荐礼装<select id="slots"><option value="auto">按预算择优</option><option value="full">带满全部队员礼装位</option></select></label><button class="primary" id="solve">推荐填充阵容</button></div>
-<div class="bar"><b>禁用从者</b><div id="banned"></div><button id="editBans">选择禁用从者</button></div><p role="status" id="notice"></p><div id="result" aria-live="polite"></div></section>
+<div class="bar"><b>禁用从者</b><div id="banned"></div><button id="editBans">选择禁用从者</button></div><p role="status" id="notice"></p><div id="alternatives" hidden><h2>同加成配队</h2><div id="variants"></div><button id="moreTeams">继续查找</button></div><div id="result" aria-live="polite"></div></section>
 <section id="inventory" hidden><h1>我的图鉴</h1><div class="controls catalog-toolbar"><label>类别<select id="kind"><option value="servants">从者</option><option value="equipment">概念礼装</option></select></label><label>搜索<input id="query" placeholder="名称或图鉴编号"></label><label id="clsLabel">职阶<select id="cls"><option value="">全部职阶</option></select></label><label>星级<select id="rarity"><option value="">全部星级</option></select></label><label>筛选<select id="show"></select></label></div>
 <div class="bar"><span id="quantity"></span><button id="clear">清除筛选</button><button id="batch">持有全部筛选从者</button><button id="use">用我的库存计算</button></div>
 <div id="list"></div><div class="bar"><button id="previous">上一页</button><span id="pages"></span><button id="next">下一页</button></div></section>
@@ -13,4 +13,4 @@
 <button id="confirmRequired" class="primary" hidden>确认名单</button>
 <div class="controls"><label>搜索<input id="findItem" type="search" placeholder="名称或编号"></label><label id="pickClassLabel">职阶<select id="pickClass"></select></label><label>星级<select id="pickStars"></select></label></div>
 <div class="bar"><button id="removeItem">卸下</button><span id="pickCount"></span></div><div id="choices"></div><button id="more" hidden>显示更多</button></dialog><div class="bar"><button id="backup">导出存档</button><button id="restore">导入存档</button><input id="saveFile" type="file" accept=".json" hidden></div><footer id="meta"></footer></main>
-<script src="catalog.js?v=initial-traits"></script><script src="solver.js?v=teams-3"></script><script src="formation.js?v=teams-3"></script><script src="app.js?v=teams-3"></script><script src="backup.js"></script></body></html>
+<script src="catalog.js?v=initial-traits"></script><script src="solver.js?v=ties-1"></script><script src="formation.js?v=ties-1"></script><script src="app.js?v=ties-1"></script><script src="backup.js"></script></body></html>

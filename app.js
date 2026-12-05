@@ -16,7 +16,7 @@ for(const [id,value] of Object.entries(inventory.equipment)){
 }
 inventory.equipment=normalized;
 let page=0, filtered=[],worker;
-const workerURL=URL.createObjectURL(new Blob([matches.toString(),optimize.toString(),recommendSupport.toString(),'onmessage=e=>postMessage(recommendSupport(e.data))'],{type:'text/javascript'}));
+const workerURL=URL.createObjectURL(new Blob([rankTeams.toString(),matches.toString(),optimize.toString(),recommendSupport.toString(),tiedTeams.toString(),'let suggestions;onmessage=e=>{if(e.data)suggestions=tiedTeams(e.data);postMessage(suggestions.next())}'],{type:'text/javascript'}));
 function inputTeam(){
   const servants=catalog.servants.filter(s=>['use','must'].includes(inventory.servants[s.id])).map(s=>({...s,required:inventory.servants[s.id]==='must'}));
   const cards=borrowable.flatMap(c=>{

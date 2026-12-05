@@ -46,6 +46,7 @@ function persistTeam(){
 let editing,limit,available,board,items,borrowCards;
 
 function cancelFill(){
+  $('alternatives').hidden=true;
   worker?.terminate();
   worker=null;
   $('solve').disabled=false;
@@ -172,10 +173,8 @@ function recommend(){
   const team=resolvedTeam(),grandSlots=team.slice(0,5).flatMap((s,i)=>s.grand?[i]:[]),support=team[5];
   $('solve').disabled=true;$('notice').textContent='正在计算推荐阵容…';
   const job=new Worker(workerURL);worker=job;
-  job.onmessage=({data})=>{
-    if(job!==worker)return;
-    cancelFill();
-    if(data.error){$('notice').textContent=data.error;return}
+  const found=[];
+  function applyTeam(data){
     data.team.slice(0,5).forEach((r,i)=>{
       board[i]={...board[i],id:r.s.id,locked:!!board[i].locked,grand:r.grand,normal:r.cards[0]?.key||null,extra:r.cards[1]?.key||null};
     });
@@ -184,8 +183,38 @@ function recommend(){
     board[5].extra=borrowed[1]?.key||null;
     renderBoard();$('notice').textContent='已填入推荐阵容，可继续手动调整。';
   };
+  function next(){
+    $('moreTeams').disabled=true;
+    $('moreTeams').textContent='正在查找…';
+    job.postMessage(null);
+  }
+  $('variants').replaceChildren();
+  $('moreTeams').onclick=next;
+  $('moreTeams').hidden=false;
+  job.onmessage=({data:{value,done}})=>{
+    if(job!==worker)return;
+    $('solve').disabled=false;
+    if(done){
+      $('moreTeams').hidden=true;job.terminate();worker=null;
+      if(found.length===1)$('notice').textContent='当前条件下只有这一组队员达到最高加成。';
+      return;
+    }
+    if(value.error){cancelFill();$('notice').textContent=value.error;return}
+    found.push(value);
+    const button=document.createElement('button');
+    const members=value.team.slice(0,5).map(row=>row.s.name).join('、');
+    button.textContent=members+'　·　属性匹配合计 '+value.affinities+'　·　'+value.cost+' COST';
+    button.onclick=()=>applyTeam(value);
+    $('variants').append(button);
+    if(found.length===1)applyTeam(value);
+    $('alternatives').hidden=found.length<2;
+    $('moreTeams').disabled=false;$('moreTeams').textContent='继续查找同加成阵容';
+    if(found.length<3)next();
+  };
   job.onerror=()=>{if(job===worker){cancelFill();$('notice').textContent='推荐计算失败，请重试。'}};
-  job.postMessage({...available,budget:Number($('budget').value),full:$('slots').value==='full',
+  const servants=available.servants.map(s=>({...s,affinities:borrowable.filter(card=>
+    card.rules.some(r=>r.rate>0 && r.groups.length && matches(r,s))).length}));
+  job.postMessage({...available,servants,budget:Number($('budget').value),full:$('slots').value==='full',
     cardLocks:board.slice(0,5).map(locksForSlot),locks:board.slice(0,5).map(slot=>slot.locked?slot.id:null),grandSlots,support:{candidates:[...borrowCards.values()],grand:support.grand,locks:locksForSlot(board[5])}});
 }
 function exclusionSet(){

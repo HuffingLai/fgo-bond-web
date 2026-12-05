@@ -1,3 +1,6 @@
+function rankTeams(a,b){
+  return b.score-a.score || a.affinities-b.affinities || b.cost-a.cost;
+}
 // A group is a conjunction. Alternative groups form a disjunction.
 function matches(rule, servant) {
   return !rule.groups.length || rule.groups.some(g => g.every(t => servant.traits.includes(t)));
@@ -47,7 +50,7 @@ function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],gran
     }
     const baseCost=loadout.reduce((n,c)=>n+c.cost,0);
     const dp=Array.from({length:6},()=>new Map());
-    dp[0].set(0,{score:0,team:[],mask:0,cost:0});
+    dp[0].set(0,{score:0,affinities:0,team:[],mask:0,cost:0});
     for(const s of servants) {
       const personal=[], contributions=loadout.map((c,index)=>{
         const common={name:c.name,rate:0,points:0},self={name:c.name,rate:0,points:0};
@@ -77,8 +80,9 @@ function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],gran
             const mask=prev.mask|bit,cost=prev.cost+s.cost,key=cost*32+mask;
             const score=prev.score+commonScore+(extra?.rate||0);
             const old=dp[n+1].get(key);
-            if(old && old.score>=score) continue;
-            dp[n+1].set(key,{score,cost,mask,team:[...prev.team,{s,extra,contributions}]});
+            const affinities=prev.affinities+(s.affinities||0);
+            if(old && (old.score>score || old.score===score && old.affinities<=affinities))continue;
+            dp[n+1].set(key,{score,affinities,cost,mask,team:[...prev.team,{s,extra,contributions}]});
           }
         }
         if(s.required) states.clear();
@@ -86,7 +90,7 @@ function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],gran
     }
     for(const entry of dp[5].values()) {
       const cost=baseCost+entry.cost;
-      if(!frontier.has(cost)||frontier.get(cost).score<entry.score)
+      if(!frontier.has(cost)||rankTeams({...entry,cost},frontier.get(cost))<0)
         frontier.set(cost,{...entry,cost,loadout,assignment,layout});
     }
   }
@@ -131,7 +135,7 @@ function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],gran
   let best;
   for(const cost of [...frontier.keys()].sort((a,b)=>a-b)) {
     const item=frontier.get(cost);
-    if(cost<=budget && (!best || item.score>=best.score))best=item;
+    if(cost<=budget && (!best || rankTeams(item,best)<0))best=item;
     if(tiers.length && tiers.at(-1).score>=item.score) continue;
     tiers.push({cost,score:item.score});
 
@@ -181,7 +185,7 @@ function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],gran
     team[pos].grand=grandSlots.includes(pos);
   });
   if(support) team.push({s:support.s,cards:support.cards,support:true,grand:support.grand,parts:[],rate:0});
-  return {score:best.score,cost:best.cost,team,tiers};
+  return {score:best.score,affinities:best.affinities,cost:best.cost,team,tiers};
 }
 function recommendSupport(input){
   const {candidates,grand}=input.support;
@@ -211,8 +215,37 @@ function recommendSupport(input){
   for(const choice of frontier){
     const result=optimize({...input,support:{s:{},cards:choice.cards,grand}});
     if(result.error)return result;
-    if(!best || result.score>best.score || (result.score===best.score && result.cost>best.cost))best=result;
+    if(!best || rankTeams(result,best)<0)best=result;
   }
   return best||{error:'助战锁定礼装无法同时装备'};
 }
-if(typeof module!=='undefined') module.exports={optimize};
+if(typeof module!=='undefined') module.exports={optimize,tiedTeams};
+
+// Partition by the first optional member omitted from the previous solution.
+// Each subtree contains disjoint five-member sets, including multi-member swaps.
+function* tiedTeams(input){
+  const queue=[];
+  const required=new Set(input.servants.filter(s=>s.required).map(s=>s.id));
+  for(const id of input.locks||[])if(id!=null)required.add(id);
+  const first=recommendSupport(input);
+  yield first;
+  if(first.error)return;
+  let node={result:first,required,excluded:new Set()};
+  while(node){
+    const prefix=new Set(node.required);
+    for(const row of node.result.team.slice(0,5)){
+      const id=row.s.id;
+      if(prefix.has(id))continue;
+      const excluded=new Set([...node.excluded,id]);
+      const servants=input.servants.filter(s=>!excluded.has(s.id)).map(s=>({...s,required:prefix.has(s.id)}));
+      if(servants.length>=5){
+        const result=recommendSupport({...input,servants});
+        if(result.score===first.score)queue.push({result,required:new Set(prefix),excluded});
+      }
+      prefix.add(id);
+    }
+    queue.sort((a,b)=>rankTeams(b.result,a.result));
+    node=queue.pop();
+    if(node)yield node.result;
+  }
+}
