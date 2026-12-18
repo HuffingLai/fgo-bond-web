@@ -10,14 +10,19 @@ $('saveFile').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
   e.target.value='';
   try{
+    if(file.size>1024*1024)throw Error();
     const data=JSON.parse(await file.text());
     if(data.format!=='fgo-bond-1'||!data.inventory?.servants||!data.inventory.equipment||
         !Object.hasOwn(data.library?.teams||{},data.library?.active))throw Error();
-    for(const team of Object.values(data.library.teams)){
+    for(const [id,team] of Object.entries(data.library.teams)){
+      if(!/^[a-zA-Z0-9_-]+$/.test(id)||id in Object.prototype)throw Error();
       if(typeof team.name!=='string'||(team.board && (!Array.isArray(team.board)||team.board.length!==6||
           team.board.some(slot=>!slot||typeof slot!=='object'))))throw Error();
     }
-    if(!confirm('用此存档恢复库存和全部队伍？当前配置将被替换。'))return;
+    // The mini program exports numeric COST, including deliberate values of 17.
+    const teams=Object.values(data.library.teams);
+    if(teams.every(t=>typeof t.budget==='number'))data.library.budgetVersion=1;
+    if(!confirm('将导入 '+teams.length+' 支队伍，替换当前图鉴和全部队伍。确认恢复？'))return;
     localStorage.setItem(storageKey,JSON.stringify(data.inventory));
     localStorage.setItem(teamKey,JSON.stringify(data.library));
     location.reload();

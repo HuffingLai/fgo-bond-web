@@ -5,7 +5,7 @@ function rankTeams(a,b){
 function matches(rule, servant) {
   return !rule.groups.length || rule.groups.some(g => g.every(t => servant.traits.includes(t)));
 }
-function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],grandSlot=-1,grandSlots=grandSlot<0?[]:[grandSlot]}) {
+function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],grandSlot=-1,grandSlots=grandSlot<0?[]:[grandSlot]}, search=null) {
   const fixed=[];
   for(const c of support?.cards || []) fixed.push({...c,borrowed:true});
   const crowns=grandSlots.length;
@@ -33,6 +33,30 @@ function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],gran
     for(let i=0;i<card.count-(mandatory.includes(card)?1:0) && pool.length<capacity;i++) pool.push(card);
   }
   const options=[...pools.values()], frontier=new Map();
+  // Recommendation only needs the best affordable team. Standalone optimize()
+  // still builds the full cost frontier. Keep ties for affinity and COST ranking.
+  const canBound=search && cards.every(c=>c.rules.every(r=>!r.personal));
+  const rates=new Map();
+  if(canBound){
+    for(const card of cards){
+      rates.set(card,servants.map(s=>card.rules.reduce((sum,r)=>sum+(matches(r,s)?r.rate:0),0)));
+    }
+  }
+  function competitive(chosen){
+    if(!canBound || search.score===undefined)return true;
+    // Ignore cost, locks and required servants for an optimistic upper bound.
+    const bonus=chosen.map(c=>rates.get(c));
+    const top=[0,0,0,0,0];
+    for(let i=0;i<servants.length;i++){
+      let score=search.rates[i]||0;
+      for(const values of bonus)score+=values[i];
+      if(score<=top[0])continue;
+      let j=0;
+      while(j<4 && top[j+1]<score){top[j]=top[j+1];j++}
+      top[j]=score;
+    }
+    return top[0]+top[1]+top[2]+top[3]+top[4]>=search.score;
+  }
   function evaluate(loadout,assignment=null,layout=null) {
     if(!assignment && !layout && (pinned.size || lockedIds.size && loadout.some(c=>c.rules.some(r=>r.personal)))){
       const independent=!loadout.some(c=>c.rules.some(r=>r.personal));
@@ -90,12 +114,13 @@ function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],gran
     }
     for(const entry of dp[5].values()) {
       const cost=baseCost+entry.cost;
+      if(search && cost<=budget && (search.score===undefined || entry.score>search.score))search.score=entry.score;
       if(!frontier.has(cost)||rankTeams({...entry,cost},frontier.get(cost))<0)
         frontier.set(cost,{...entry,cost,loadout,assignment,layout});
     }
   }
   function visit(start,chosen) {
-    if(!full || chosen.length===capacity){
+    if((!full || chosen.length===capacity) && competitive(chosen)){
       const sorted=[...chosen].sort((a,b)=>b.cost-a.cost);
       const personal=sorted.some(c=>c.rules.some(r=>r.personal));
       const evaluated=new Set();
@@ -187,7 +212,7 @@ function optimize({servants,cards,budget,full,support,locks=[],cardLocks=[],gran
   if(support) team.push({s:support.s,cards:support.cards,support:true,grand:support.grand,parts:[],rate:0});
   return {score:best.score,affinities:best.affinities,cost:best.cost,team,tiers};
 }
-function recommendSupport(input){
+function recommendSupport(input,fast){
   const {candidates,grand}=input.support;
   const scored=candidates.map(card=>({card,rates:input.servants.map(s=>card.rules.reduce((sum,r)=>
     sum+(!r.personal && matches(r,s)?r.supportRate??r.rate:0),0))}));
@@ -213,7 +238,10 @@ function recommendSupport(input){
   }
   let best;
   for(const choice of frontier){
-    const result=optimize({...input,support:{s:{},cards:choice.cards,grand}});
+    const result=optimize({...input,support:{s:{},cards:choice.cards,grand}},
+      fast?{rates:choice.rates,score:best?.score}:null);
+    // A prior feasible solution may have pruned every loadout for this support.
+    if(result.error && best)continue;
     if(result.error)return result;
     if(!best || rankTeams(result,best)<0)best=result;
   }
@@ -223,11 +251,11 @@ if(typeof module!=='undefined') module.exports={optimize,tiedTeams};
 
 // Partition by the first optional member omitted from the previous solution.
 // Each subtree contains disjoint five-member sets, including multi-member swaps.
-function* tiedTeams(input){
+function* tiedTeams(input,fast=false){
   const queue=[];
   const required=new Set(input.servants.filter(s=>s.required).map(s=>s.id));
   for(const id of input.locks||[])if(id!=null)required.add(id);
-  const first=recommendSupport(input);
+  const first=recommendSupport(input,fast);
   yield first;
   if(first.error)return;
   let node={result:first,required,excluded:new Set()};
@@ -239,7 +267,7 @@ function* tiedTeams(input){
       const excluded=new Set([...node.excluded,id]);
       const servants=input.servants.filter(s=>!excluded.has(s.id)).map(s=>({...s,required:prefix.has(s.id)}));
       if(servants.length>=5){
-        const result=recommendSupport({...input,servants});
+        const result=recommendSupport({...input,servants},fast);
         if(result.score===first.score)queue.push({result,required:new Set(prefix),excluded});
       }
       prefix.add(id);
